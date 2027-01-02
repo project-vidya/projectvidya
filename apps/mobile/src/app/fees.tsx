@@ -7,6 +7,7 @@ import { StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
 import { icons } from "@/icons";
+import { PdfButton } from "@/PdfButton";
 import { ChildSwitch, useChosenChild } from "@/Today";
 import { TopBar } from "@/TopBar";
 import { Box, ErrorLine, Heading, Loading, Picture, Press, Problem, Rise, Screen, Shine, T, black, usePull } from "@/ui";
@@ -140,7 +141,7 @@ function OneReceipt({ id }: { id: number }) {
               </View>
             ))}
           </Box>
-          <T kind="small" color={c.muted}>{t("fees.receiptPdfLater")}</T>
+          <PdfButton link={(lang) => get(api.POST("/api/v1/me/fee-receipts/{id}/pdf-link", { params: { path: { id }, query: { lang } } }))} />
         </>
       )}
     </Screen>

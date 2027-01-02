@@ -9,7 +9,7 @@ approval after plan pick them", for the plan of wave 3 and its defaults. Module:
 
 | # | Question | Default |
 | --- | --- | --- |
-| 1 | Which certificates? | Bonafide, character, and the transfer certificate (TC). Each prints on a page of the panel; a PDF comes later (stream S9) |
+| 1 | Which certificates? | Bonafide, character, and the transfer certificate (TC). Each prints on a page of the panel, and comes as a PDF (below) |
 | 2 | Who asks? | A parent in the app, for their own child who is still at the school, with what it is for (for a TC: why the child leaves). One of each kind at a time. Or the office makes one itself, such as "Issue TC" in the list of students |
 | 3 | Who issues? | Those with "Issue certificates" (admin at the start). A TC also needs "Change students", because the student leaves with it |
 | 4 | Numbers | Given when it is issued, one after the other for each kind and school year, without gaps: BC-2026-27-001 (Bonafide), CC-2026-27-001 (character), TC-2026-27-001 |
@@ -23,6 +23,10 @@ approval after plan pick them", for the plan of wave 3 and its defaults. Module:
 `certificate_requests` in migration `0029_family_desk.sql`; counters in `number_sequences` of 0001 (`bc:2026-27`, `cc:…`, `tc:…`).
 The printed page takes the student's details as they are now: name, parents, admission no., birth date, admission date, the last
 class, the date of leaving.
+
+## As a PDF
+
+Built on 02/01/2027 (branch `gaps`, stream S9 of the wave 3 plan; your yes of 31/12/2026: "dont wait for my approval after plan pick them"). An issued certificate or TC comes as a PDF in English and Hindi at once, as on paper: "Download PDF" in its box on the panel (`GET /certificates/{id}/pdf`, `ISSUE_CERTIFICATES`), and on the phone for the parents of the child (`POST /me/certificates/{id}/pdf-link`, a link that works once within five minutes). One that waits, was refused or taken back has none. Made fresh each time from what is stored, never kept.
 
 ## Screens
 

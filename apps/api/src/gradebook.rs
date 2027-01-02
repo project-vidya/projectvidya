@@ -1128,6 +1128,225 @@ pub async fn set_date_sheet(
     Ok(StatusCode::NO_CONTENT)
 }
 
+// ── Copying a set-up ────────────────────────────────────────────────────────
+
+#[derive(Serialize, ToSchema)]
+pub struct CopySource {
+    pub gradebook_id: u64,
+    pub year_id: u64,
+    /// Such as 2026-27
+    pub year: String,
+    /// As the class was called that year
+    pub class_name: String,
+    /// Another class of this year; else the same class in an earlier year
+    pub same_year: bool,
+    pub exams: Vec<ExamName>,
+}
+
+/// Whether the set-up of `from` may be copied into `to`: another class of the same year, or the same
+/// class in an earlier year.
+fn may_copy(
+    from: &gradebooks::Model,
+    from_year: &Year,
+    to: &gradebooks::Model,
+    to_year: &Year,
+) -> bool {
+    let same_year = from.academic_year_id == to.academic_year_id && from.class_id != to.class_id;
+    let earlier =
+        from.class_id == to.class_id && from_year.model.starts_on < to_year.model.starts_on;
+    from.id != to.id && (same_year || earlier)
+}
+
+/// Gradebooks whose set-up can be copied into this one
+///
+/// Those with at least one exam: of another class of the same year, or of the same class in an
+/// earlier year. This year's classes first, then the latest year first.
+#[utoipa::path(get, path = "/gradebooks/{id}/copy-sources", tag = "gradebook", params(("id" = u64, Path)),
+    responses((status = 200, body = Vec<CopySource>), (status = 404, body = ApiError)))]
+pub async fn copy_sources(a: Auth, Path(id): Path<u64>) -> Res<Json<Vec<CopySource>>> {
+    use gradebooks::Column as G;
+    let db = &a.db;
+    let book = gradebook(db, id).await?;
+    let year = year_of(db, book.academic_year_id).await?;
+    let q = gradebooks::Entity::find().filter(
+        Condition::any()
+            .add(G::AcademicYearId.eq(book.academic_year_id))
+            .add(G::ClassId.eq(book.class_id)),
+    );
+    let books = db.all(q).await?;
+    let years: HashMap<u64, academic_years::Model> = db
+        .all(academic_years::Entity::find())
+        .await?
+        .into_iter()
+        .map(|y| (y.id, y))
+        .collect();
+    let q = exams::Entity::find()
+        .filter(exams::Column::GradebookId.is_in(books.iter().map(|b| b.id)))
+        .order_by_asc(exams::Column::Position)
+        .order_by_asc(exams::Column::Id);
+    let mut exams: HashMap<u64, Vec<ExamName>> = HashMap::new();
+    for e in db.all(q).await? {
+        exams.entry(e.gradebook_id).or_default().push(ExamName {
+            id: e.id,
+            name: e.name,
+            name_hi: e.name_hi,
+        });
+    }
+    let order: HashMap<u64, (i16, u64)> = db
+        .all(classes::Entity::find())
+        .await?
+        .into_iter()
+        .map(|c| (c.id, (c.sort_order, c.id)))
+        .collect();
+    let mut out = vec![];
+    for b in books {
+        let Some(y) = years.get(&b.academic_year_id) else {
+            continue;
+        };
+        let from_year = Year {
+            closed: true,
+            model: y.clone(),
+        };
+        if !may_copy(&b, &from_year, &book, &year) {
+            continue;
+        }
+        let Some(exams) = exams.remove(&b.id) else {
+            continue;
+        };
+        out.push((
+            (
+                std::cmp::Reverse(y.starts_on),
+                order.get(&b.class_id).copied().unwrap_or_default(),
+            ),
+            CopySource {
+                same_year: b.academic_year_id == book.academic_year_id,
+                gradebook_id: b.id,
+                year_id: y.id,
+                year: y.name.clone(),
+                class_name: b.class_name,
+                exams,
+            },
+        ));
+    }
+    out.sort_by_key(|x| x.0);
+    Ok(Json(out.into_iter().map(|x| x.1).collect()))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CopyGradebook {
+    /// The gradebook to copy from, by `id`: one of `GET /gradebooks/{id}/copy-sources`
+    from: u64,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct CopiedGradebook {
+    pub exams: usize,
+    /// Subjects and parts copied, over all exams
+    pub parts: usize,
+    /// Subjects of the other gradebook that this class does not have this year, by name: left out
+    pub left_out: Vec<String>,
+}
+
+/// Copy the set-up of another gradebook into this empty one
+///
+/// Its exams with name and weight, their subjects in parts with highest and passing marks, and the
+/// grade scale. Never marks, sheets, days of the date sheet or report cards. Only subjects that this
+/// class has this year.
+/// 409 `not_empty`: this gradebook has an exam already. 422 `copy_wrong`: neither another class of the
+/// same year nor the same class in an earlier year, or it has no exam. 422 `year_closed`.
+#[utoipa::path(post, path = "/gradebooks/{id}/copy", tag = "gradebook", params(("id" = u64, Path)),
+    responses((status = 200, body = CopiedGradebook), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn copy_gradebook(
+    a: Auth,
+    Path(id): Path<u64>,
+    Json(b): Json<CopyGradebook>,
+) -> Res<Json<CopiedGradebook>> {
+    use gradebooks::Column as G;
+    let db = &a.db;
+    let book = gradebook(db, id).await?;
+    let year = open_year(db, book.academic_year_id).await?;
+    // Held until the end: two copies at once give one set-up
+    let q = gradebooks::Entity::find_by_id(id).lock_exclusive();
+    let book = db.one(q).await?.ok_or(NOT_FOUND)?;
+    let q = exams::Entity::find().filter(exams::Column::GradebookId.eq(id));
+    if db.count(q).await? > 0 {
+        return Err(err(StatusCode::CONFLICT, "not_empty"));
+    }
+    let from = gradebook(db, b.from).await?;
+    let from_year = year_of(db, from.academic_year_id).await?;
+    if !may_copy(&from, &from_year, &book, &year) {
+        return Err(bad("copy_wrong"));
+    }
+    let q = exams::Entity::find()
+        .filter(exams::Column::GradebookId.eq(from.id))
+        .order_by_asc(exams::Column::Position)
+        .order_by_asc(exams::Column::Id);
+    let source = db.all(q).await?;
+    if source.is_empty() {
+        return Err(bad("copy_wrong"));
+    }
+    let offered = subjects_of_class(db, year.model.id, book.class_id).await?;
+    let names = subject_names(db).await?;
+    let mut left_out = BTreeSet::new();
+    let mut parts = 0;
+    for (position, e) in source.iter().enumerate() {
+        let exam = db
+            .insert(exams::ActiveModel {
+                academic_year_id: Set(book.academic_year_id),
+                gradebook_id: Set(id),
+                name: Set(e.name.clone()),
+                name_hi: Set(e.name_hi.clone()),
+                weight: Set(e.weight),
+                position: Set(position as u16),
+                ..Default::default()
+            })
+            .await?;
+        let mut rows = vec![];
+        for p in parts_of(db, e.id).await? {
+            if !offered.contains(&p.subject_id) {
+                let name = names.get(&p.subject_id);
+                left_out.insert(name.map_or(p.subject_id.to_string(), |s| s.name.clone()));
+                continue;
+            }
+            rows.push(exam_subjects::ActiveModel {
+                exam_id: Set(exam),
+                class_id: Set(book.class_id),
+                subject_id: Set(p.subject_id),
+                part: Set(p.part),
+                max_marks: Set(p.max_marks),
+                passing_marks: Set(p.passing_marks),
+                ..Default::default()
+            });
+        }
+        parts += rows.len();
+        db.insert_many(rows).await?;
+    }
+    // The scale goes along; with no exam before, no grade is stored here
+    if from.grade_scale_id.is_some() && from.grade_scale_id != book.grade_scale_id {
+        let q = gradebooks::Entity::update_many()
+            .col_expr(G::GradeScaleId, Expr::value(from.grade_scale_id))
+            .filter(G::Id.eq(id));
+        db.update(q).await?;
+    }
+    let after = json!({ "from": from.id, "exams": source.len(), "parts": parts });
+    db.audit(
+        &a.actor,
+        "gradebook_copied",
+        "gradebook",
+        Some(id),
+        None,
+        Some(after),
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(Json(CopiedGradebook {
+        exams: source.len(),
+        parts,
+        left_out: left_out.into_iter().collect(),
+    }))
+}
+
 // ── The page of a section ───────────────────────────────────────────────────
 
 /// A student of a section in a year: in the current one only those still at school.

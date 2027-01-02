@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CalendarDays, Plus, Ruler, Settings2 } from "lucide-react";
+import { ArrowLeft, CalendarDays, ClipboardList, Plus, Ruler, Settings2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { get, school, type Schema } from "@/api";
@@ -149,6 +149,18 @@ function Book({ id }: { id: number }) {
               {sets && <Link to={w.to({ part: "setup" })} className={buttonVariants({ variant: "outline", className: "h-11" })}><Settings2 aria-hidden /> {t("gradebookPanel.setUpExams")}</Link>}
             </div>
             {b.closed && <Note>{t("gradebookPanel.closed")}</Note>}
+            {!b.closed && b.sections.length > 0 && (
+              <section className="grid gap-3 rounded-xl border p-4">
+                <h3 className="text-lg font-semibold">{t("gradebookPanel.testsTitle")} <span className="block text-sm font-normal text-muted-foreground">{t("gradebookPanel.testsText")}</span></h3>
+                <div className="flex flex-wrap gap-2">
+                  {b.sections.map((s) => (
+                    <Link key={s.id} to={`/admin/class-tests?section=${s.id}`} className={buttonVariants({ variant: "outline", className: "h-11" })}>
+                      <ClipboardList aria-hidden /> {t("gradebookPanel.testsOf", { section: `${b.class_name}-${s.name}` })}
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
             {!b.exams.length && <Empty title={t("gradebookPanel.noExams")} text={sets ? t("gradebookPanel.noExamsText") : undefined} />}
             {b.exams.map((e) => (
               <section key={e.id} className="grid gap-3 rounded-xl border p-4">

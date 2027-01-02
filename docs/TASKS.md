@@ -17,6 +17,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
 | In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active, including syllabus retry checks |
+| Merged | Fee receipt and certificate PDFs, class tests on the panel, copying a gradebook's set-up | PR #54 |
 
 ## Application work
 
@@ -59,7 +60,8 @@ The demo implementation can proceed before account setup. Live device delivery i
 - [ ] Implement payment-provider demo mode: fee order creation, checkout handoff, signature-verified and idempotent webhook credit, and family receipt visibility.
 - [ ] Add autopay mandate setup and recurring fee collection after the payment path; keep each school's mandate and status isolated.
 - [ ] Add settlement import/reconciliation so the school can match provider transfers, fees and included payments.
-- [ ] Render fee receipt and Vidya invoice PDFs from their existing records.
+- [x] Render fee receipt PDFs from their existing records (PR #54).
+- [ ] Render Vidya invoice PDFs from their existing records.
 - [ ] Add optional SMS only after the owner provisions a DLT-registered sender and chooses a provider; do not make SMS a prerequisite for in-app messages.
 
 Demo-mode provider implementation may proceed without live credentials. Real payments, recurring debit and settlement delivery require each school’s Razorpay account/KYC and provider configuration. See [Fees](FEES.md), [Billing](BILLING.md) and [Resources](RESOURCES.md).
@@ -67,7 +69,8 @@ Demo-mode provider implementation may proceed without live credentials. Real pay
 ### Files and document output
 
 - [ ] Add attachments and read receipts for notices and student leave, with authenticated downloads and the same tenant and recipient scoping as the parent records.
-- [ ] Add PDFs for fee receipts, certificates and transfer certificates, and Vidya bills. Use the existing document/PDF foundation and preserve Hindi/English output.
+- [x] Add PDFs for fee receipts, certificates and transfer certificates (PR #54).
+- [ ] Add a PDF of Vidya bills. Use the existing document/PDF foundation and preserve Hindi/English output.
 - [ ] Add a storage sweep for files left without a database row after a failed save.
 
 See [Files and PDF](FILES.md), [Fees](FEES.md), [Certificates](CERTIFICATES.md) and [Billing](BILLING.md). Local development does not need an S3 account; the production bucket/provider is a launch setup item.

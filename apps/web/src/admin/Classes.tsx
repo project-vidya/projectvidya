@@ -3,7 +3,7 @@ import {
   type ActivityRow, type ClassCard, type Coming, type Schema,
 } from "@vidya/shared";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CalendarCheck, CalendarDays, CalendarMinus, ChevronRight, GraduationCap, MessageSquare, NotebookPen, Send, Table2, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CalendarCheck, ClipboardList, CalendarDays, CalendarMinus, ChevronRight, GraduationCap, MessageSquare, NotebookPen, Send, Table2, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
@@ -192,6 +192,7 @@ function One({ d, card }: { d: Classes; card: ClassCard }) {
   const parts: [show: boolean, LucideIcon, text: string, to: string, small?: string][] = [
     [opens(card, "ATTENDANCE"), CalendarCheck, "nav.attendance", `/admin/attendance?${new URLSearchParams({ on: d.today, section: String(id) })}`, attendance],
     [opens(card, "LEAVE"), CalendarMinus, "nav.studentLeave", `/admin/student-leave?section=${id}`],
+    [opens(card, "CLASS_TESTS"), ClipboardList, "classTests.title", `/admin/class-tests?section=${id}`],
     [opens(card, "ASSIGNMENTS"), NotebookPen, "nav.homework", `/admin/homework?section=${id}`],
     [opens(card, "STUDENTS"), GraduationCap, "nav.students", `/admin/students?class=${card.class_id}&section=${id}`],
     // The page of the timetable is for the office. A teacher has the lessons of today below

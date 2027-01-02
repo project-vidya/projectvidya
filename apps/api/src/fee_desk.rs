@@ -88,7 +88,11 @@ pub struct Receipt {
     pub created_at: DateTime<Utc>,
 }
 
-async fn receipt_of(db: &SchoolDb, r: receipts::Model, for_office: bool) -> Res<Receipt> {
+pub(crate) async fn receipt_of(
+    db: &SchoolDb,
+    r: receipts::Model,
+    for_office: bool,
+) -> Res<Receipt> {
     let p = db
         .one(payments::Entity::find_by_id(r.payment_id))
         .await?

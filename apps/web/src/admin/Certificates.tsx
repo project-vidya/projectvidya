@@ -1,14 +1,14 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { FileBadge, Plus, Printer, UserRoundPen, X } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { FileBadge, FileDown, Plus, Printer, UserRoundPen, X } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { get, school, type Schema } from "@/api";
+import { get, saveFile, school, type Schema } from "@/api";
 import { AskDialog, type Ask } from "@/common/AskDialog";
 import { DataTable, Heading, PAGE_SIZE, Pager, type Columns } from "@/common/DataTable";
 import { AreaField, Field, SelectField } from "@/common/fields";
-import { Empty, Load } from "@/common/states";
+import { Empty, FormError, Load } from "@/common/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -166,6 +166,14 @@ function One({ row: r, off, onPrint, onClose }: { row: Row; off: boolean; onPrin
       .finally(() => void reload()),
     done: onClose,
   });
+  // In English and Hindi at once, as on paper
+  const pdf = useMutation({
+    mutationFn: async () => {
+      const call = school.GET("/api/v1/certificates/{id}/pdf", { params: { path: { id: r.id } }, parseAs: "blob" });
+      const file = await get(call as Promise<{ data?: Blob; error?: unknown; response: Response }>);
+      saveFile(file, `${(r.number ?? `certificate-${r.id}`).replace(/[^A-Za-z0-9-]+/g, "_")}.pdf`);
+    },
+  });
   const askRefuse = () => setAsk({
     title: t("desk.refuseAsk", { kind: what, name }),
     fields: <AreaField label={`${t("parents.reason")} *`} help={t("desk.refuseHelp")} name="note" maxLength={NOTE_MAX} required />,
@@ -197,7 +205,9 @@ function One({ row: r, off, onPrint, onClose }: { row: Row; off: boolean; onPrin
         {waits && (r.kind !== "TC" || issuesTc(me)) && <Button className="h-11" disabled={r.kind === "TC" && page.isPending} onClick={askIssue}><FileBadge aria-hidden /> {t("desk.issue")}</Button>}
         {waits && (r.kind !== "TC" || issuesTc(me)) && <Button variant="outline" className="h-11" onClick={askRefuse}><X aria-hidden /> {t("desk.refuse")}</Button>}
         {r.state === "ISSUED" && <Button variant="outline" className="h-11" onClick={() => void onPrint(r.id)}><Printer aria-hidden /> {t("desk.print")}</Button>}
+        {r.state === "ISSUED" && <Button variant="outline" className="h-11" disabled={pdf.isPending} onClick={() => pdf.mutate()}><FileDown aria-hidden /> {t("app.pdf")}</Button>}
       </div>
+      <FormError error={pdf.error} />
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
     </>
   );

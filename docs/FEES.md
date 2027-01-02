@@ -14,7 +14,7 @@ Schools keep their fees in Vidya: dues with a last day and a late fee, a fee des
 | 4 | Paying | Part payments allowed. A payment covers the oldest due first, with its late fee on the day it was paid. Cash, cheque (number), UPI or bank transfer received outside the app (reference/UTR). Never more than is left to pay. Up to 60 days back |
 | 5 | Mistakes | Nothing is deleted. A wrong payment gets a **reversal**: the same amount below zero, at most once, and the receipt shows as cancelled with the reason (only the office sees the reason) |
 | 6 | Concessions | Percent or flat, for one head or all, with a reason (up to 200 letters); who enters it approved it. It counts on every due of the year that nobody has paid on yet, made or made later |
-| 7 | Receipts | One number per school and year without gaps: `R-2026-27-0001`. A printable page now, a PDF later (stream S9). A payment entered after the year changed, for a day of the old year, gets a number of the old year. The number is always given; the part Receipts only opens the pages |
+| 7 | Receipts | One number per school and year without gaps: `R-2026-27-0001`. A printable page, and a PDF (below). A payment entered after the year changed, for a day of the old year, gets a number of the old year. The number is always given; the part Receipts only opens the pages |
 | 8 | Reminders | By hand from the panel or the fee desk, as a message in the app to the parents, for what is due now or within 7 days. A parent gets at most one a day; brothers and sisters share one. It names the child and the last day, never an amount. No SMS, no automatic sending yet |
 | 9 | Who | Families see their own children's dues and receipts. A student's own login never sees fees, and gets no fee message. Rights: See fees, Take fees at the fee desk, Set up fees. Start: admin all; accountant all three; principal See fees; others none |
 
@@ -35,4 +35,8 @@ Schools keep their fees in Vidya: dues with a last day and a late fee, a fee des
 
 ## Not built
 
-Online payment (Razorpay: the school's own account and KYC, an order, the checkout, a webhook that adds the payment), autopay, PDF receipts (S9), SMS.
+Online payment (Razorpay: the school's own account and KYC, an order, the checkout, a webhook that adds the payment), autopay, SMS.
+
+## The receipt as a PDF
+
+Built on 02/01/2027 (branch `gaps`, stream S9 of the wave 3 plan; your yes of 31/12/2026: "dont wait for my approval after plan pick them"). The receipt page of the panel has "PDF in English" and "PDF in Hindi" (`GET /fee-receipts/{id}/pdf?lang=`, `SEE_FEES`). A family opens it from the receipt on the phone, through a one-time link (`POST /me/fee-receipts/{id}/pdf-link?lang=`, never with a student's login), which works once within five minutes and asks again whether the login is still a parent of the child. It shows what the printed receipt shows, made fresh each time, never stored; a cancelled receipt says so on top. What is still to pay stays out, because it changes after the day of the receipt.

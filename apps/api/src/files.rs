@@ -7,7 +7,7 @@ use crate::{
     App,
     auth::{Auth, my_students, roles_of},
     byhand::enrolment,
-    crypto::{random_token, sha256},
+    crypto::sha256,
     db::SchoolDb,
     error::*,
     import::ImportForm,
@@ -25,7 +25,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use chrono::{Duration as Span, Utc};
+use chrono::Utc;
 use image::{
     DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader, Limits,
     imageops::{self, FilterType},
@@ -686,18 +686,19 @@ pub async fn staff_photo(
 pub struct PdfQuery {
     /// en or hi. Without it en
     #[param(inline)]
-    lang: Option<Lang>,
+    pub(crate) lang: Option<Lang>,
 }
 
-fn pdf_answer(bytes: Vec<u8>) -> Response {
+/// `name`: a plain name of our own, such as report-card.pdf
+pub(crate) fn pdf_answer(bytes: Vec<u8>, name: &'static str) -> Response {
     let headers = [
-        (header::CONTENT_TYPE, "application/pdf"),
+        (header::CONTENT_TYPE, "application/pdf".to_string()),
         (
             header::CONTENT_DISPOSITION,
-            "inline; filename=\"report-card.pdf\"",
+            format!("inline; filename=\"{name}\""),
         ),
-        // Marks: never kept by a browser or a proxy
-        (header::CACHE_CONTROL, "private, no-store"),
+        // Marks and money: never kept by a browser or a proxy
+        (header::CACHE_CONTROL, "private, no-store".to_string()),
     ];
     (headers, bytes).into_response()
 }
@@ -716,7 +717,7 @@ async fn card_pdf(
             async move { pdf::report_card(&card, lang, logo).await },
         )
         .await?;
-    Ok(pdf_answer(bytes))
+    Ok(pdf_answer(bytes, "report-card.pdf"))
 }
 
 /// One published version of a report card, as a PDF
@@ -741,7 +742,7 @@ pub struct PdfLink {
     pub path: String,
 }
 
-const LINK_LIFE: i64 = 5;
+pub(crate) const LINK_LIFE: i64 = 5;
 
 /// A one-time link to the PDF of my child's report card, or my own
 ///
@@ -754,31 +755,15 @@ pub async fn my_card_pdf_link(
     Query(q): Query<PdfQuery>,
 ) -> Res<Json<PdfLink>> {
     card_and_access(&a, id, true).await?;
-    let db = &a.db;
-    let token = random_token();
-    let now = Utc::now();
-    // Old links of this school are of no use to anybody
-    let old = pdf_links::Entity::delete_many().filter(pdf_links::Column::ExpiresAt.lt(now));
-    db.delete(old).await?;
-    db.insert(pdf_links::ActiveModel {
-        token_hash: Set(sha256(&token)),
-        user_id: Set(a.user.id),
-        report_card_id: Set(id),
-        lang: Set(q.lang.unwrap_or(Lang::En).code().into()),
-        expires_at: Set(now + Span::minutes(LINK_LIFE)),
-        ..Default::default()
-    })
-    .await?;
-    a.db.commit().await?;
-    Ok(Json(PdfLink {
-        path: format!("/api/v1/pdf/{token}"),
-    }))
+    let lang = q.lang.unwrap_or(Lang::En);
+    crate::documents::new_link(a, crate::documents::LinkTo::ReportCard(id), lang).await
 }
 
 /// A PDF, by a one-time link
 ///
-/// Works once, within five minutes of `POST /me/report-cards/{id}/pdf-link`. 404 after that, and for
-/// a link that never was.
+/// Works once, within five minutes of `POST /me/report-cards/{id}/pdf-link`,
+/// `POST /me/fee-receipts/{id}/pdf-link` or `POST /me/certificates/{id}/pdf-link`. 404 after that,
+/// and for a link that never was.
 #[utoipa::path(get, path = "/pdf/{token}", tag = "report cards", security(()), params(("token" = String, Path)),
     responses((status = 200, body = Vec<u8>, content_type = "application/pdf"), (status = 404, body = ApiError)))]
 pub async fn pdf_by_link(State(app): State<App>, Path(token): Path<String>) -> Res<Response> {
@@ -804,8 +789,16 @@ pub async fn pdf_by_link(State(app): State<App>, Path(token): Path<String>) -> R
         .col_expr(L::UsedAt, Expr::value(Utc::now()))
         .filter(L::Id.eq(link.id));
     db.update(q).await?;
+    let lang = Lang::of(&link.lang).unwrap_or(Lang::En);
+    let Some(card) = link.report_card_id else {
+        // A receipt or a certificate
+        let made = crate::documents::by_link(&db, &link, lang).await?;
+        let made = made.ok_or(NOT_FOUND)?;
+        db.commit().await?;
+        return made.pdf().await;
+    };
     let stored = db
-        .one(report_cards::Entity::find_by_id(link.report_card_id))
+        .one(report_cards::Entity::find_by_id(card))
         .await?
         .ok_or(NOT_FOUND)?;
     // Asked again: the login may have been blocked, the parent separated or a correction published since
@@ -816,8 +809,10 @@ pub async fn pdf_by_link(State(app): State<App>, Path(token): Path<String>) -> R
     let logo = db.one(school_logos::Entity::find()).await?.map(|l| l.png);
     // Used up before the PDF is made: a second open of the same link gets nothing
     db.commit().await?;
-    let lang = Lang::of(&link.lang).unwrap_or(Lang::En);
-    Ok(pdf_answer(pdf::report_card(&card, lang, logo).await?))
+    Ok(pdf_answer(
+        pdf::report_card(&card, lang, logo).await?,
+        "report-card.pdf",
+    ))
 }
 
 #[cfg(test)]

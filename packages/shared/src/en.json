@@ -26,7 +26,10 @@
     "home": "Go to the first page",
     "save": "Save",
     "saved": "Saved",
-    "change": "Change"
+    "change": "Change",
+    "pdfEnglish": "PDF in English",
+    "pdfHindi": "PDF in Hindi",
+    "pdf": "Download PDF"
   },
   "nav": {
     "library": "Library",
@@ -898,7 +901,20 @@
     "day": "Day",
     "fromTime": "From",
     "toTime": "To",
-    "saveDates": "Save the date sheet"
+    "saveDates": "Save the date sheet",
+    "copy": "Copy a set-up",
+    "copyTitle": "Copy the set-up of class {{name}}",
+    "copyText": "The exams, their subjects and parts, highest and passing marks and the grade scale are copied from another class of this year, or from this class in an earlier year. Marks and the days of the date sheet are never copied.",
+    "copyFrom": "Copy from",
+    "copyThisYear": "Class {{name}}, this year",
+    "copyEarlier": "Class {{name}}, {{year}}",
+    "copyNone": "No other gradebook with exams to copy from yet.",
+    "copyButton": "Copy",
+    "copied": "Copied: {{exams}} exams with {{parts}} subjects and parts.",
+    "copiedLeftOut": "Left out, because this class does not have them this year: {{names}}.",
+    "testsTitle": "Class tests",
+    "testsText": "Tests that teachers plan in a section during the year. They never count on the report card.",
+    "testsOf": "Class tests of {{section}}"
   },
   "reportCardsPanel": {
     "text": "The report card of each student: the class teacher writes the remarks, the office looks at the cards and publishes them once every sheet is locked.",
@@ -1556,7 +1572,9 @@
     "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again.",
     "fee_year_not_started": "Start this school year before selecting students for optional fees or making dues.",
     "move_up_has_fees": "This student's place in the next year already has fee records.",
-    "year_steps_open": "Some steps of the new year are not done yet. Do each of them first."
+    "year_steps_open": "Some steps of the new year are not done yet. Do each of them first.",
+    "not_empty": "This gradebook has exams already. A set-up is copied only into an empty gradebook.",
+    "copy_wrong": "Only the set-up of another class of the same year, or of this class in an earlier year, can be copied."
   },
   "fees": {
     "tab": {
@@ -1694,7 +1712,6 @@
     "receipt": "Receipt",
     "receiptCancelled": "Cancelled on {{when}}",
     "receiptCancelledShort": "This receipt was cancelled",
-    "receiptPdfLater": "A PDF of the receipt comes later.",
     "receiptTitle": "Fee receipt",
     "receipts": "Receipts",
     "remind": "Remind",

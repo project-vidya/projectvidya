@@ -675,6 +675,13 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("PUT /exams/{id}/subjects", "A", "MANAGE_EXAMS", "EXAMS"),
     ("PUT /exams/{id}/date-sheet", "A", "MANAGE_EXAMS", "EXAMS"),
     (
+        "GET /gradebooks/{id}/copy-sources",
+        "A",
+        "MANAGE_EXAMS",
+        "EXAMS",
+    ),
+    ("POST /gradebooks/{id}/copy", "A", "MANAGE_EXAMS", "EXAMS"),
+    (
         "GET /exams/{id}/sections/{section}",
         "ART",
         "SEE_MARKS",
@@ -956,6 +963,18 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ISSUE_CERTIFICATES",
         "CERTIFICATES",
     ),
+    (
+        "GET /certificates/{id}/pdf",
+        "A",
+        "ISSUE_CERTIFICATES",
+        "CERTIFICATES",
+    ),
+    (
+        "POST /me/certificates/{id}/pdf-link",
+        "P",
+        "",
+        "CERTIFICATES",
+    ),
     ("GET /classes/{id}/syllabus", "ARCTDO", "", "STUDY"),
     (
         "PUT /classes/{id}/syllabus",
@@ -1129,6 +1148,18 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /me/fees", "ARCTDOP", "", "FEE_RECORDS"),
     (
         "GET /me/fee-receipts/{id}",
+        "ARCTDOP",
+        "",
+        "FEE_RECEIPTS+FEE_RECORDS",
+    ),
+    (
+        "GET /fee-receipts/{id}/pdf",
+        "ARC",
+        "SEE_FEES",
+        "FEE_RECEIPTS+FEE_RECORDS",
+    ),
+    (
+        "POST /me/fee-receipts/{id}/pdf-link",
         "ARCTDOP",
         "",
         "FEE_RECEIPTS+FEE_RECORDS",
@@ -27819,5 +27850,368 @@ async fn event_photos_are_only_for_the_classes_of_the_event() {
             .await
             .status,
         404
+    );
+}
+
+// ── Gaps of the last round: PDFs of receipts and certificates, a copied gradebook ──
+
+#[tokio::test]
+async fn a_fee_receipt_comes_as_a_pdf_for_the_office_and_once_by_link_for_the_family() {
+    let app = app(157).await;
+    let school = "GAP1";
+    let (admin, _, year) = school_with_a_fee(&app, school).await;
+    let (one, mother, code) = fee_child(&app, &admin, school, "1", "9000001571").await;
+    let (_, father, _) = fee_child(&app, &admin, school, "2", "9000001572").await;
+    ok(
+        &app,
+        "POST",
+        "/fee-dues",
+        &admin,
+        json!({ "year_id": year }),
+    )
+    .await;
+    let paid = ok(
+        &app,
+        "POST",
+        "/fee-payments",
+        &admin,
+        pay(one, 5000.0, "gap-receipt-0001"),
+    )
+    .await;
+    let id = paid["id"].as_u64().unwrap();
+    let pdf = format!("/fee-receipts/{id}/pdf");
+
+    // The office, in Hindi with the Hindi name of the fee, or in English
+    let got = fetch(&app, &format!("{pdf}?lang=hi"), &admin, "").await;
+    assert_eq!(got.status, 200);
+    assert_eq!(got.header("content-type"), "application/pdf");
+    assert_eq!(got.header("cache-control"), "private, no-store");
+    assert!(got.bytes.starts_with(b"%PDF"));
+    let letters = letters_of(&got.bytes);
+    for c in "फ़ीस रसीद शिक्षण शुल्क ₹5,000"
+        .chars()
+        .filter(|c| !c.is_whitespace())
+    {
+        assert!(letters.contains(c), "{c} is not in the PDF");
+    }
+    let english = letters_of(&fetch(&app, &pdf, &admin, "").await.bytes);
+    assert!(english.contains('F') && !english.contains('फ'));
+    assert_eq!(status(&app, &pdf, &mother).await, 403);
+
+    // The family gets a link that works once; another family and the student's login get none
+    let link = format!("/me/fee-receipts/{id}/pdf-link?lang=hi");
+    let path = ok(&app, "POST", &link, &mother, json!({})).await["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let open = path.strip_prefix("/api/v1").unwrap();
+    let got = fetch(&app, open, "", "").await;
+    assert_eq!(got.status, 200);
+    assert_eq!(got.header("content-type"), "application/pdf");
+    assert!(letters_of(&got.bytes).contains('फ'));
+    assert_eq!(fetch(&app, open, "", "").await.status, 404, "only once");
+    assert_eq!(send(&app, "POST", &link, &father, None).await.status, 404);
+    let child = try_code(&app, school, code["code"].as_str().unwrap(), json!({})).await;
+    let child = child.body["access_token"].as_str().unwrap().to_string();
+    assert_eq!(send(&app, "POST", &link, &child, None).await.status, 403);
+    assert_eq!(status(&app, "/fee-receipts/0/pdf", &admin).await, 404);
+
+    // A link made before the child was taken from the parent opens nothing afterwards
+    let path = ok(&app, "POST", &link, &mother, json!({})).await["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        use vidya_api::models::student_guardians;
+        let db = school_db(school).await;
+        let q = student_guardians::Entity::delete_many()
+            .filter(student_guardians::Column::StudentId.eq(one));
+        db.delete(q).await.unwrap();
+        db.commit().await.unwrap();
+    }
+    let open = path.strip_prefix("/api/v1").unwrap();
+    assert_eq!(fetch(&app, open, "", "").await.status, 404);
+}
+
+#[tokio::test]
+async fn an_issued_certificate_comes_as_a_pdf_in_both_languages() {
+    let app = app(158).await;
+    let s = Homes::new(&app, "GAP2").await;
+    let mine = "/me/certificates";
+    let b = wants(s.one, "BONAFIDE", "for a bank account");
+    let id = ok(&app, "POST", mine, &s.geeta, b).await["id"].clone();
+    let pdf = format!("/certificates/{id}/pdf");
+    let link = format!("/me/certificates/{id}/pdf-link");
+
+    // Not before it is issued
+    assert_eq!(status(&app, &pdf, &s.admin).await, 404);
+    assert_eq!(send(&app, "POST", &link, &s.geeta, None).await.status, 404);
+    assert_eq!(
+        issue(&app, &s.admin, &s.admin, &id, json!({})).await.status,
+        204
+    );
+
+    let got = fetch(&app, &pdf, &s.admin, "").await;
+    assert_eq!(got.status, 200);
+    assert_eq!(got.header("content-type"), "application/pdf");
+    let letters = letters_of(&got.bytes);
+    for c in "Bonafide certificate बोनाफाइड प्रमाण पत्र for a bank account"
+        .chars()
+        .filter(|c| !c.is_whitespace())
+    {
+        assert!(letters.contains(c), "{c} is not in the PDF");
+    }
+    assert_eq!(status(&app, &pdf, &s.t1).await, 403);
+    assert_eq!(status(&app, &pdf, &s.geeta).await, 403);
+
+    // The parent opens it once by a link; another parent gets no link
+    let path = ok(&app, "POST", &link, &s.geeta, json!({})).await["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let open = path.strip_prefix("/api/v1").unwrap();
+    let got = fetch(&app, open, "", "").await;
+    assert_eq!(got.status, 200);
+    assert!(letters_of(&got.bytes).contains('ब'));
+    assert_eq!(fetch(&app, open, "", "").await.status, 404, "only once");
+    assert_eq!(send(&app, "POST", &link, &s.kamla, None).await.status, 404);
+    assert_eq!(send(&app, "POST", &link, &s.t1, None).await.status, 403);
+}
+
+#[tokio::test]
+async fn a_gradebook_copies_the_set_up_of_another_never_its_marks() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::academic_years;
+    let app = app(159).await;
+    let school = "GAP3";
+    let (admin, [five, six], [a, c]) = school_with_two_classes(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "हिंदी").await;
+    let year = year_now(&app, &admin).await;
+    let path = format!("/classes/{six}/subjects");
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        of_class(year, &[(maths, false)]),
+    )
+    .await;
+    let (one, ..) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let (three, _) = pupil_of_six(&app, &admin, "3", "Meena").await;
+    let nine = scale(&app, &admin, "Nine point", &[(91, "A1"), (0, "B1")]).await;
+    let half = exam_of(&app, &admin, five, Some(nine), "Half-yearly").await;
+    let parts = [
+        (maths, "Written", Some(80)),
+        (maths, "Internal", Some(20)),
+        (hindi, "", Some(100)),
+    ];
+    assert_eq!(exam_subjects(&app, &admin, half, &parts).await.status, 204);
+    let list = get(&app, "/gradebooks", &admin).await;
+    let book_of = |list: &Value, class: u64| {
+        let all = list["classes"].as_array().unwrap().iter();
+        let mut all = all.filter(|k| k["class_id"] == class);
+        all.next().unwrap()["gradebook_id"].as_u64().unwrap()
+    };
+    let five_book = book_of(&list, five);
+    let b = json!({ "name": "Annual", "name_hi": "वार्षिक", "weight": 50 });
+    let annual = ok(
+        &app,
+        "POST",
+        &format!("/gradebooks/{five_book}/exams"),
+        &admin,
+        b,
+    )
+    .await;
+    let annual = annual["id"].as_u64().unwrap();
+    assert_eq!(
+        exam_subjects(&app, &admin, annual, &[(hindi, "", None)])
+            .await
+            .status,
+        204
+    );
+    let written = exam_parts(&app, &admin, half).await[&(maths, "Written".to_string())];
+    let entered_now = enter(
+        &app,
+        &admin,
+        (half, a, maths),
+        0,
+        &[(one, written, "70")],
+        None,
+    )
+    .await;
+    assert_eq!(entered_now.status, 200);
+    let b = json!({ "year": year, "grade_scale_id": null });
+    let six_book = ok(&app, "PUT", &format!("/classes/{six}/gradebook"), &admin, b).await["id"]
+        .as_u64()
+        .unwrap();
+
+    // Class 6 can take the set-up of class 5 of this year
+    let sources = get(
+        &app,
+        &format!("/gradebooks/{six_book}/copy-sources"),
+        &admin,
+    )
+    .await;
+    let sources = sources.as_array().unwrap();
+    assert_eq!(sources.len(), 1);
+    assert_eq!(
+        (&sources[0]["gradebook_id"], &sources[0]["same_year"]),
+        (&json!(five_book), &json!(true))
+    );
+    let copy = format!("/gradebooks/{six_book}/copy");
+    let copied = ok(&app, "POST", &copy, &admin, json!({ "from": five_book })).await;
+    assert_eq!(copied["exams"], 2);
+    assert_eq!(copied["parts"], 2, "Hindi is no subject of class 6");
+    assert_eq!(copied["left_out"], json!(["Hindi"]));
+    let six_now = get(&app, &format!("/gradebooks/{six_book}"), &admin).await;
+    assert_eq!(six_now["grade_scale_id"], nine);
+    let exams = six_now["exams"].as_array().unwrap();
+    let names: Vec<_> = exams
+        .iter()
+        .map(|e| (e["name"].clone(), e["name_hi"].clone(), e["weight"].clone()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (json!("Half-yearly"), json!(null), json!(50.0)),
+            (json!("Annual"), json!("वार्षिक"), json!(50.0))
+        ]
+    );
+    let subjects: Vec<_> = exams[0]["subjects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            (
+                p["part"].clone(),
+                p["max_marks"].clone(),
+                p["passing_marks"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        subjects,
+        [
+            (json!("Internal"), json!(20.0), json!(6.0)),
+            (json!("Written"), json!(80.0), json!(26.0))
+        ]
+    );
+    assert_eq!(exams[1]["subjects"], json!([]));
+    // Never the marks
+    let new_half = exams[0]["id"].as_u64().unwrap();
+    let sheet = get(&app, &sheet_path(new_half, c, maths), &admin).await;
+    assert_eq!(entered(&sheet), [(three, vec![])]);
+
+    // Only into an empty gradebook: one with exams and sheets refuses
+    is(
+        send(
+            &app,
+            "POST",
+            &copy,
+            &admin,
+            Some(json!({ "from": five_book })),
+        )
+        .await,
+        409,
+        "not_empty",
+    );
+    let into_five = format!("/gradebooks/{five_book}/copy");
+    is(
+        send(
+            &app,
+            "POST",
+            &into_five,
+            &admin,
+            Some(json!({ "from": six_book })),
+        )
+        .await,
+        409,
+        "not_empty",
+    );
+    let log = whole_log(school).await;
+    assert!(log.contains("gradebook_copied"));
+
+    // The next year: the same class can take last year's set-up, another class cannot
+    let ends = get(&app, "/years", &admin).await[0]["ends_on"]
+        .as_str()
+        .unwrap()
+        .parse::<chrono::NaiveDate>()
+        .unwrap();
+    let starts = ends + chrono::Days::new(1);
+    new_year(school, starts, starts + chrono::Days::new(364)).await;
+    let db = school_db(school).await;
+    let off = academic_years::Entity::update_many()
+        .col_expr(academic_years::Column::IsCurrent, Expr::value(false))
+        .filter(academic_years::Column::IsCurrent.eq(true));
+    db.update(off).await.unwrap();
+    let on = academic_years::Entity::update_many()
+        .col_expr(academic_years::Column::IsCurrent, Expr::value(true))
+        .filter(academic_years::Column::StartsOn.eq(starts));
+    assert_eq!(db.update(on).await.unwrap(), 1);
+    db.commit().await.unwrap();
+    offer(&app, &admin, &[maths]).await;
+    let next = year_now(&app, &admin).await;
+    let b = json!({ "year": next, "grade_scale_id": null });
+    let new_five = ok(
+        &app,
+        "PUT",
+        &format!("/classes/{five}/gradebook"),
+        &admin,
+        b.clone(),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    let new_six = ok(&app, "PUT", &format!("/classes/{six}/gradebook"), &admin, b).await["id"]
+        .as_u64()
+        .unwrap();
+    let sources = get(
+        &app,
+        &format!("/gradebooks/{new_five}/copy-sources"),
+        &admin,
+    )
+    .await;
+    let ids: Vec<_> = sources
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| (x["gradebook_id"].clone(), x["same_year"].clone()))
+        .collect();
+    assert_eq!(ids, [(json!(five_book), json!(false))]);
+    let copied = ok(
+        &app,
+        "POST",
+        &format!("/gradebooks/{new_five}/copy"),
+        &admin,
+        json!({ "from": five_book }),
+    )
+    .await;
+    assert_eq!((&copied["exams"], &copied["parts"]), (&json!(2), &json!(2)));
+    is(
+        send(
+            &app,
+            "POST",
+            &format!("/gradebooks/{new_six}/copy"),
+            &admin,
+            Some(json!({ "from": five_book })),
+        )
+        .await,
+        422,
+        "copy_wrong",
+    );
+    // Never into a year that is over
+    is(
+        send(
+            &app,
+            "POST",
+            &copy,
+            &admin,
+            Some(json!({ "from": five_book })),
+        )
+        .await,
+        422,
+        "year_closed",
     );
 }

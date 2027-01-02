@@ -10,6 +10,7 @@ import { StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
 import { useAsk } from "@/homework";
+import { PdfButton } from "@/PdfButton";
 import { useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, Choice, ErrorLine, Field, Heading, Loading, Popup, Problem, Screen, T, usePull } from "@/ui";
@@ -67,6 +68,7 @@ function Certificate({ x, onBack }: { x: One; onBack: () => void }) {
       <T kind="strong">{t(`desk.certKind.${x.kind}`)}</T>
       <T kind="small" color={c.muted}>{t(`desk.certState.${x.state}`)}</T>
       {x.state === "ISSUED" && x.number && <T kind="strong">{t("desk.readyCollect", { number: x.number })}</T>}
+      {x.state === "ISSUED" && <PdfButton link={() => get(api.POST("/api/v1/me/certificates/{id}/pdf-link", { params: { path: { id: x.id } } }))} />}
       <T>{x.purpose}</T>
       {!!x.note && (
         <View style={s.note} accessible>

@@ -1,19 +1,19 @@
 import { dayText, rupees } from "@vidya/shared";
-import { useQuery } from "@tanstack/react-query";
-import { Printer } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { FileDown, Printer } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
-import { get, school, type Schema } from "@/api";
+import { get, saveFile, school, type Schema } from "@/api";
 import { Heading } from "@/common/DataTable";
-import { Load } from "@/common/states";
+import { FormError, Load } from "@/common/states";
 import { Button } from "@/components/ui/button";
 import { localName, when } from "@/i18n";
 import { usePeriod } from "./Fees";
 import { BackTo } from "./PayParts";
 import { useMe } from "./session";
 
-// A receipt, on the screen and on paper. A PDF comes later (stream S9 of the wave 3 plan)
+// A receipt, on the screen, on paper and as a PDF that the server makes, in English or Hindi
 
 function Paper({ r }: { r: Schema["Receipt"] }) {
   const { t } = useTranslation();
@@ -54,6 +54,25 @@ function Paper({ r }: { r: Schema["Receipt"] }) {
   );
 }
 
+/** The receipt as a PDF, made by the server with the logo. */
+function PdfButtons({ r }: { r: Schema["Receipt"] }) {
+  const { t } = useTranslation();
+  const m = useMutation({
+    mutationFn: async (lang: "en" | "hi") => {
+      const call = school.GET("/api/v1/fee-receipts/{id}/pdf", { params: { path: { id: r.id }, query: { lang } }, parseAs: "blob" });
+      const pdf = await get(call as Promise<{ data?: Blob; error?: unknown; response: Response }>);
+      saveFile(pdf, `${r.receipt_no.replace(/[^A-Za-z0-9-]+/g, "_")}-${lang}.pdf`);
+    },
+  });
+  return (
+    <>
+      <Button variant="outline" size="lg" disabled={m.isPending} onClick={() => m.mutate("en")}><FileDown aria-hidden /> {t("app.pdfEnglish")}</Button>
+      <Button variant="outline" size="lg" disabled={m.isPending} onClick={() => m.mutate("hi")}><FileDown aria-hidden /> {t("app.pdfHindi")}</Button>
+      <FormError error={m.error} />
+    </>
+  );
+}
+
 export function FeeReceiptPage() {
   const { t } = useTranslation();
   const id = Number(useParams().id) || 0;
@@ -64,7 +83,10 @@ export function FeeReceiptPage() {
         <>
           <BackTo to={`/admin/fees/students/${r.student_id}`}>{localName(r)}</BackTo>
           <Heading title={`${t("fees.receiptTitle")} ${r.receipt_no}`} text={t("fees.toPayNow", { amount: rupees(r.to_pay_today) })}>
-            <Button size="lg" onClick={() => window.print()}><Printer aria-hidden /> {t("app.print")}</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="lg" onClick={() => window.print()}><Printer aria-hidden /> {t("app.print")}</Button>
+              <PdfButtons r={r} />
+            </div>
           </Heading>
           {r.cancelled_at && r.cancel_reason && <p className="rounded-xl bg-black p-5 text-white">{t("fees.cancelReason", { reason: r.cancel_reason })}</p>}
           <div className="w-full max-w-[210mm] min-w-0 justify-self-center rounded-xl border p-4 sm:p-[12mm]"><Paper r={r} /></div>

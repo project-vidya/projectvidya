@@ -1396,7 +1396,9 @@ table!(school files "files" {
 // A link that opens one PDF once. Only the hash of its token is kept
 table!(school pdf_links "pdf_links" {
     #[sea_orm(primary_key)] id: u64,
-    school_id: u64, token_hash: String, user_id: u64, report_card_id: u64, lang: String,
+    school_id: u64, token_hash: String, user_id: u64,
+    /// Exactly one of the three
+    report_card_id: Option<u64>, receipt_id: Option<u64>, certificate_id: Option<u64>, lang: String,
     expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>,
 });
 // ── Fees ──

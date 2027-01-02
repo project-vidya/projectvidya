@@ -648,6 +648,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/certificates/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An issued certificate or TC as a PDF, in English and Hindi
+         * @description 404 for one that waits, was refused or taken back.
+         */
+        get: operations["certificate_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/certificates/{id}/refuse": {
         parameters: {
             query?: never;
@@ -1230,6 +1250,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fee-receipts/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One receipt as a PDF, also a cancelled one
+         * @description For whoever may see it with `GET /fee-receipts/{id}`.
+         */
+        get: operations["receipt_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fee-reminders": {
         parameters: {
             query?: never;
@@ -1405,6 +1445,51 @@ export interface paths {
         };
         /** A gradebook with its exams, subjects and the date sheet */
         get: operations["get_gradebook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gradebooks/{id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy the set-up of another gradebook into this empty one
+         * @description Its exams with name and weight, their subjects in parts with highest and passing marks, and the
+         *     grade scale. Never marks, sheets, days of the date sheet or report cards. Only subjects that this
+         *     class has this year.
+         *     409 `not_empty`: this gradebook has an exam already. 422 `copy_wrong`: neither another class of the
+         *     same year nor the same class in an earlier year, or it has no exam. 422 `year_closed`.
+         */
+        post: operations["copy_gradebook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gradebooks/{id}/copy-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gradebooks whose set-up can be copied into this one
+         * @description Those with at least one exam: of another class of the same year, or of the same class in an
+         *     earlier year. This year's classes first, then the latest year first.
+         */
+        get: operations["copy_sources"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2081,6 +2166,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/certificates/{id}/pdf-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A one-time link to the PDF of an issued certificate of my child
+         * @description 404 for one that is not issued, and for one of another child.
+         */
+        post: operations["my_certificate_pdf_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/class-tests": {
         parameters: {
             query?: never;
@@ -2155,6 +2260,26 @@ export interface paths {
         get: operations["my_receipt"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/fee-receipts/{id}/pdf-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A one-time link to the PDF of a receipt of my child
+         * @description For the same receipt as `GET /me/fee-receipts/{id}`. 404 for any other.
+         */
+        post: operations["my_receipt_pdf_link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2996,8 +3121,9 @@ export interface paths {
         };
         /**
          * A PDF, by a one-time link
-         * @description Works once, within five minutes of `POST /me/report-cards/{id}/pdf-link`. 404 after that, and for
-         *     a link that never was.
+         * @description Works once, within five minutes of `POST /me/report-cards/{id}/pdf-link`,
+         *     `POST /me/fee-receipts/{id}/pdf-link` or `POST /me/certificates/{id}/pdf-link`. 404 after that,
+         *     and for a link that never was.
          */
         get: operations["pdf_by_link"];
         put?: never;
@@ -5694,6 +5820,33 @@ export interface components {
         };
         /** @enum {string} */
         ConcessionType: "PERCENT" | "FLAT";
+        CopiedGradebook: {
+            exams: number;
+            /** @description Subjects of the other gradebook that this class does not have this year, by name: left out */
+            left_out: string[];
+            /** @description Subjects and parts copied, over all exams */
+            parts: number;
+        };
+        CopyGradebook: {
+            /**
+             * Format: int64
+             * @description The gradebook to copy from, by `id`: one of `GET /gradebooks/{id}/copy-sources`
+             */
+            from: number;
+        };
+        CopySource: {
+            /** @description As the class was called that year */
+            class_name: string;
+            exams: components["schemas"]["ExamName"][];
+            /** Format: int64 */
+            gradebook_id: number;
+            /** @description Another class of this year; else the same class in an earlier year */
+            same_year: boolean;
+            /** @description Such as 2026-27 */
+            year: string;
+            /** Format: int64 */
+            year_id: number;
+        };
         /** @description How often there is each mark */
         Counts: {
             /** Format: int32 */
@@ -12654,6 +12807,35 @@ export interface operations {
             };
         };
     };
+    certificate_pdf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     refuse_certificate: {
         parameters: {
             query?: never;
@@ -14209,6 +14391,38 @@ export interface operations {
             };
         };
     };
+    receipt_pdf: {
+        parameters: {
+            query?: {
+                /** @description en or hi. Without it en */
+                lang?: "en" | "hi";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     remind: {
         parameters: {
             query?: never;
@@ -14583,6 +14797,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Gradebook"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    copy_gradebook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CopyGradebook"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopiedGradebook"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    copy_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CopySource"][];
                 };
             };
             404: {
@@ -16085,6 +16377,35 @@ export interface operations {
             };
         };
     };
+    my_certificate_pdf_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfLink"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_tests: {
         parameters: {
             query?: {
@@ -16181,6 +16502,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_receipt_pdf_link: {
+        parameters: {
+            query?: {
+                /** @description en or hi. Without it en */
+                lang?: "en" | "hi";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfLink"];
                 };
             };
             404: {

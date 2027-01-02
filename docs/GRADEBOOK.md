@@ -33,8 +33,11 @@ Status: **built** on 31/12/2026: the server (pull request #27) and the panel (br
 - The page of a section: every subject that this person sees, with its state and how many students have marks.
 - A sheet: roll number, name and a box for each part; Enter goes down to the next student. AB is absent, EX excused, a subject with grades only gets a choice. Save, hand in, lock or give back, and Excel (template and upload). A correction asks for the reason first.
 
+## Copying a set-up
+
+Built on 02/01/2027 (branch `gaps`, stream S9 of the wave 3 plan; your yes of 31/12/2026: "dont wait for my approval after plan pick them"). An empty gradebook (no exam yet) takes the set-up of another class of the same year, or of the same class in an earlier year: "Copy a set-up" under Exams and subjects. Copied are the exams with name, Hindi name and weight, their subjects in parts with highest and passing marks, and the grade scale. Never marks, sheets, days of the date sheet, report cards or the syllabus. A subject that the class does not have that year is left out and named. A gradebook with an exam refuses the copy (`not_empty`), and so does any other source (`copy_wrong`) and a year that is over (`year_closed`). Routes: `GET /gradebooks/{id}/copy-sources`, `POST /gradebooks/{id}/copy` (`MANAGE_EXAMS`).
+
 ## Left for later
 
-- Copying the gradebook of last year or of another class (the plan mentions it; not needed for the first school).
 - Report cards and publishing (step 6), class tests and term marks on the phone: built, see [REPORT_CARDS.md](REPORT_CARDS.md) and [CLASS_TESTS.md](CLASS_TESTS.md).
 - The total of the year from the weights of the exams: on the report card of the whole year, see [REPORT_CARDS.md](REPORT_CARDS.md).

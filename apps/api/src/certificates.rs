@@ -821,8 +821,12 @@ pub struct CertificatePage {
 #[utoipa::path(get, operation_id = "one_certificate", path = "/certificates/{id}", tag = "certificates", params(("id" = u64, Path)),
     responses((status = 200, body = CertificatePage), (status = 404, body = ApiError)))]
 pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<CertificatePage>> {
+    Ok(Json(page_of(&a.db, id).await?))
+}
+
+/// What a certificate prints, also for its PDF (`documents.rs`).
+pub(crate) async fn page_of(db: &SchoolDb, id: u64) -> Res<CertificatePage> {
     use student_enrollments::Column as En;
-    let db = &a.db;
     let c = found(db, id).await?;
     let pupil = student(db, c.student_id).await?;
     let school = db.school().await?.ok_or(NOT_FOUND)?;
@@ -864,7 +868,7 @@ pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<CertificatePage>> {
     let row = rows(db, vec![c]).await?.pop().ok_or(NOT_FOUND)?;
     // Whether the year is there at all: a school without one has nothing to print yet
     current_year(db).await?;
-    Ok(Json(CertificatePage {
+    Ok(CertificatePage {
         row,
         school: CertificateSchool {
             name: school.name,
@@ -881,5 +885,5 @@ pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<CertificatePage>> {
         last_class,
         last_year,
         fees_open: open,
-    }))
+    })
 }

@@ -13,6 +13,7 @@ pub mod class_tests;
 pub mod codes;
 pub mod crypto;
 pub mod db;
+pub mod documents;
 pub mod error;
 pub mod events;
 pub mod fee_desk;
@@ -469,6 +470,52 @@ fn family_desk_routes() -> OpenApiRouter<App> {
         .merge(certificates_of_families())
         .merge(requests_of_office())
         .merge(certificates_of_office())
+}
+
+/// Gaps of the last round (wave 3, stream S9): copying a gradebook's set-up, and fee receipts and
+/// certificates as PDFs (`documents.rs`; the one-time link opens with `files::pdf_by_link`).
+#[inline(never)]
+fn gaps_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let copy = with(
+        &[ManageExams],
+        part_of(
+            Module::Exams,
+            new()
+                .routes(routes!(gradebook::copy_sources))
+                .routes(routes!(gradebook::copy_gradebook)),
+        ),
+    );
+    let receipt = with(
+        &[SeeFees],
+        part_of_both(
+            Module::FeeReceipts,
+            Module::FeeRecords,
+            new().routes(routes!(documents::receipt_pdf)),
+        ),
+    );
+    let family_receipt = part_of_both(
+        Module::FeeReceipts,
+        Module::FeeRecords,
+        new().routes(routes!(documents::my_receipt_pdf_link)),
+    )
+    .layer(Extension(Allowed(Need::NotAStudent)));
+    let certificate = with(
+        &[IssueCertificates],
+        past_of(
+            Module::Certificates,
+            new().routes(routes!(documents::certificate_pdf)),
+        ),
+    );
+    let family_certificate = past_of(
+        Module::Certificates,
+        new().routes(routes!(documents::my_certificate_pdf_link)),
+    )
+    .layer(Extension(Allowed(Need::Role(Role::Parent))));
+    copy.merge(receipt)
+        .merge(family_receipt)
+        .merge(certificate)
+        .merge(family_certificate)
 }
 
 #[inline(never)]
@@ -1173,6 +1220,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(admissions_routes())
         .merge(new_year_routes())
         .merge(billing_routes())
+        .merge(gaps_routes())
         .merge(not_students)
         .merge(parents)
         .merge(driver)

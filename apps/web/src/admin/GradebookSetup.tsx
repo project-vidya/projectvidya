@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -80,6 +80,7 @@ export function GradebookSetup({ book }: { book: Book }) {
         <Button className="h-11" onClick={addExam}><Plus aria-hidden /> {t("gradebookPanel.addExam")}</Button>
       </div>
       {!book.exams.length && <Empty title={t("gradebookPanel.noExams")} text={t("gradebookPanel.noExamsText")} />}
+      {!book.exams.length && <CopySetup book={book} />}
       {book.exams.map((e) => (
         <section key={e.id} className="grid gap-3 rounded-xl border p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -94,6 +95,45 @@ export function GradebookSetup({ book }: { book: Book }) {
       ))}
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
     </div>
+  );
+}
+
+/** An empty gradebook takes the set-up of another class of this year, or of this class in an earlier year. Never marks. */
+function CopySetup({ book }: { book: Book }) {
+  const { t } = useTranslation();
+  const reload = useReload();
+  const sources = useQuery({
+    queryKey: ["admin", "gradebook-copy-sources", book.id],
+    queryFn: () => get(school.GET("/api/v1/gradebooks/{id}/copy-sources", { params: { path: { id: book.id } } })),
+  });
+  const [from, setFrom] = useState<number>();
+  const copy = useMutation({
+    mutationFn: (id: number) => get(school.POST("/api/v1/gradebooks/{id}/copy", { params: { path: { id: book.id } }, body: { from: id } })),
+    onSuccess: (c) => {
+      toast.success(t("gradebookPanel.copied", { exams: number(c.exams), parts: number(c.parts) }));
+      if (c.left_out.length) toast.info(t("gradebookPanel.copiedLeftOut", { names: c.left_out.join(", ") }));
+      void reload();
+    },
+  });
+  const name = (x: Schema["CopySource"]) => (x.same_year ? t("gradebookPanel.copyThisYear", { name: x.class_name }) : t("gradebookPanel.copyEarlier", { name: x.class_name, year: x.year }));
+  return (
+    <section className="grid gap-3 rounded-xl border p-4">
+      <h3 className="text-lg font-semibold">{t("gradebookPanel.copyTitle", { name: book.class_name })}</h3>
+      <p className="text-muted-foreground">{t("gradebookPanel.copyText")}</p>
+      <Load q={sources}>
+        {(all) => all.length ? (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-full sm:w-80">
+              <SelectField label={t("gradebookPanel.copyFrom")} value={from ?? all[0]!.gradebook_id} onChange={(e) => setFrom(Number(e.target.value))}>
+                {all.map((x) => <NativeSelectOption key={x.gradebook_id} value={x.gradebook_id}>{name(x)}: {x.exams.map(localName).join(", ")}</NativeSelectOption>)}
+              </SelectField>
+            </div>
+            <Button className="h-11" disabled={copy.isPending} onClick={() => copy.mutate(from ?? all[0]!.gradebook_id)}><Copy aria-hidden /> {t("gradebookPanel.copyButton")}</Button>
+          </div>
+        ) : <p>{t("gradebookPanel.copyNone")}</p>}
+      </Load>
+      <FormError error={copy.error} />
+    </section>
   );
 }
 
